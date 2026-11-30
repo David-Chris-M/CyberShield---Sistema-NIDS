@@ -5,6 +5,7 @@
     const switchMostrarConsola = document.getElementById('switchMostrarConsola');
     const switchMostrarSelector = document.getElementById('switchMostrarSelector');
     const switchMostrarSwagger = document.getElementById('switchMostrarSwagger');
+    const switchMostrarInyectarAlerta = document.getElementById('switchMostrarInyectarAlerta');
     const selectModoAlarma = document.getElementById('selectModoAlarma');
     const selectPerfilVoz = document.getElementById('selectPerfilVoz');
     const sliderTono = document.getElementById('sliderTono');
@@ -152,6 +153,9 @@
 
         const mostrarSwagger = localStorage.getItem('cybershield_mostrar_swagger') !== 'false';
         if (switchMostrarSwagger) switchMostrarSwagger.checked = mostrarSwagger;
+
+        const mostrarInyectarAlerta = localStorage.getItem('cybershield_mostrar_inyectar_alerta') !== 'false';
+        if (switchMostrarInyectarAlerta) switchMostrarInyectarAlerta.checked = mostrarInyectarAlerta;
 
         const modo = localStorage.getItem('cybershield_modo_alerta') || 'intimidante';
         if (selectModoAlarma) selectModoAlarma.value = modo;
@@ -377,6 +381,13 @@
         switchMostrarSwagger.addEventListener('change', (e) => {
             guardarConfiguracion('cybershield_mostrar_swagger', e.target.checked ? 'true' : 'false',
                 e.target.checked ? 'API Swagger visible en menú lateral' : 'API Swagger oculto del menú lateral');
+        });
+    }
+
+    if (switchMostrarInyectarAlerta) {
+        switchMostrarInyectarAlerta.addEventListener('change', (e) => {
+            guardarConfiguracion('cybershield_mostrar_inyectar_alerta', e.target.checked ? 'true' : 'false',
+                e.target.checked ? 'Botón "Inyectar Ataque Test" visible en Alertas' : 'Botón "Inyectar Ataque Test" oculto en Alertas');
         });
     }
 
@@ -649,6 +660,7 @@
         localStorage.removeItem('cybershield_mostrar_consola');
         localStorage.removeItem('cybershield_mostrar_selector_alarma');
         localStorage.removeItem('cybershield_mostrar_swagger');
+        localStorage.removeItem('cybershield_mostrar_inyectar_alerta');
         localStorage.removeItem('cybershield_modo_alerta');
         localStorage.removeItem('cybershield_perfil_voz');
         localStorage.removeItem('cybershield_tono_voz');

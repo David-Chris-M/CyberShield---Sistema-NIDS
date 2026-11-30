@@ -46,6 +46,13 @@ def _cadena_a_lista(nombre_var: str, valor_predeterminado: str) -> List[str]:
     return [item.strip() for item in os.getenv(nombre_var, valor_predeterminado).split(",") if item.strip()]
 
 
+def _normalizar_firewall_linux(valor_crudo: Optional[str]) -> str:
+    valor = (valor_crudo or "auto").strip().lower()
+    if valor in ("auto", "nftables", "iptables"):
+        return valor
+    return "auto"
+
+
 def _resolver_ruta_relativa(ruta_cruda: Optional[str]) -> Optional[str]:
     if not ruta_cruda:
         return None
@@ -119,6 +126,8 @@ class Configuracion:
     soar_master_password: str = (os.getenv("SOAR_MASTER_PASSWORD") or "").strip()
     edl_api_token: Optional[str] = (os.getenv("EDL_API_TOKEN") or "").strip() or None
     soar_enable_external_enrichment: bool = _cadena_a_booleano("SOAR_ENABLE_EXTERNAL_ENRICHMENT", True)
+    soar_purge_orphan_rules_on_startup: bool = _cadena_a_booleano("SOAR_PURGE_ORPHAN_RULES_ON_STARTUP", True)
+    soar_linux_firewall: str = _normalizar_firewall_linux(os.getenv("SOAR_LINUX_FIREWALL", "auto"))
     session_duration_hours: int = int(os.getenv("SESSION_DURATION_HOURS") or os.getenv("SESSION_EXPIRE_HOURS") or "12")
     ssl_certfile: Optional[str] = _resolver_ruta_relativa(os.getenv("SSL_CERTFILE"))
     ssl_keyfile: Optional[str] = _resolver_ruta_relativa(os.getenv("SSL_KEYFILE"))
@@ -222,6 +231,14 @@ class Configuracion:
     @property
     def habilitar_enriquecimiento_externo_soar(self) -> bool:
         return self.soar_enable_external_enrichment
+
+    @property
+    def purgar_reglas_huerfanas_soar_inicio(self) -> bool:
+        return self.soar_purge_orphan_rules_on_startup
+
+    @property
+    def firewall_linux_soar(self) -> str:
+        return self.soar_linux_firewall
 
     @property
     def duracion_sesion_horas(self) -> int:

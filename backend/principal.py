@@ -10,6 +10,7 @@ import logging
 import mimetypes
 import os
 import socket
+import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -46,6 +47,7 @@ from backend.configuracion import configuracion
 from backend.base_datos import ES_SQLITE, SesionLocal, asegurar_esquema, motor_bd, obtener_bd
 from backend.inferencia import CARACTERISTICAS_CANONICAS, TOTAL_CANONICAS, motor_inferencia
 from backend.modelos import RegistroTrafico, EstadisticaMinutoTrafico, obtener_utc_ingenuo, utcnow_naive
+from backend import soar_firewall
 from backend.tiempo_real import GestorConexiones, Telemetria
 
 
@@ -1280,6 +1282,18 @@ async def ciclo_vida_servidor(aplicacion_fastapi: FastAPI):
     gestor_conexiones.iniciar()
     escritor_bd.iniciar()
     tarea_retencion = asyncio.create_task(bucle_politica_retencion(), name="tarea-retencion-datos")
+    tarea_purga_huerfanas = None
+    if configuracion.purgar_reglas_huerfanas_soar_inicio:
+        if _tiene_privilegios_firewall_soar():
+            tarea_purga_huerfanas = asyncio.create_task(
+                _purgar_reglas_huerfanas_soar_en_arranque(),
+                name="soar-purga-huerfanas-inicio",
+            )
+        else:
+            registro_logger.info(
+                "Purga preventiva SOAR al arranque omitida: proceso sin privilegios de firewall (%s)",
+                _obtener_info_firewall_soar()["firewall_label"],
+            )
 
     if not configuracion.clave_api_sensor:
         registro_logger.warning("SENSOR_API_KEY no configurado: ingesta /api/predict* rechazada (Fail-Closed 503)")
@@ -1294,6 +1308,12 @@ async def ciclo_vida_servidor(aplicacion_fastapi: FastAPI):
 
     yield
 
+    if tarea_purga_huerfanas is not None and not tarea_purga_huerfanas.done():
+        tarea_purga_huerfanas.cancel()
+        try:
+            await tarea_purga_huerfanas
+        except asyncio.CancelledError:
+            pass
     tarea_retencion.cancel()
     try:
         await tarea_retencion
@@ -2542,11 +2562,12 @@ import subprocess
 import urllib.error
 import urllib.request
 
-PREFIJO_REGLA_FIREWALL = "CyberShield_Block_"
+PREFIJO_REGLA_FIREWALL = soar_firewall.PREFIJO_REGLA_FIREWALL
 TTL_CUARENTENA_SOAR_SEG: float = 900.0  # Candado 3: 15 minutos exactos (900s)
 MAX_CACHE_SOAR_ENTRADAS: int = 128
 MAX_EVENTOS_SOAR_HISTORIAL: int = 50
 TTL_CACHE_FORENSE_SEG: float = 1800.0
+TTL_CACHE_FORENSE_ERROR_SEG: float = 60.0
 COOLDOWN_INVESTIGACION_IP_SEG: float = 8.0
 
 IPS_DNS_CRITICOS = {"8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9", "208.67.222.222"}
@@ -2624,8 +2645,8 @@ _gateways_detectados: set[str] = set()
 _gateway_principal: str = ""
 _eventos_soar_recientes: deque = deque(maxlen=MAX_EVENTOS_SOAR_HISTORIAL)
 _cache_forense_lan: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
-_cache_forense_wan: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
-_cache_sans_isc: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_cache_forense_wan: "OrderedDict[str, tuple[float, float, dict]]" = OrderedDict()
+_cache_sans_isc: "OrderedDict[str, tuple[float, float, dict]]" = OrderedDict()
 _ultimas_ips_investigadas: "OrderedDict[str, float]" = OrderedDict()
 _tarea_expiracion_soar: Optional[asyncio.Task] = None
 _tareas_soar_activas: set[asyncio.Task] = set()
@@ -2696,30 +2717,11 @@ def _inicializar_gateways_candado1() -> None:
             if not _gateway_principal:
                 _gateway_principal = gw_inferido
 
-    if os.name == "nt":
-        try:
-            proc = subprocess.run(
-                ["route", "print", "0.0.0.0"],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=1.5,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            for linea in (proc.stdout or "").splitlines():
-                columnas = linea.split()
-                if len(columnas) >= 4 and columnas[0] == "0.0.0.0" and columnas[1] == "0.0.0.0":
-                    cand_gw = columnas[2].strip()
-                    try:
-                        ip_gw = ipaddress.ip_address(cand_gw)
-                        if not ip_gw.is_loopback and not ip_gw.is_unspecified:
-                            _gateways_detectados.add(str(ip_gw))
-                            _gateway_principal = str(ip_gw)
-                            break
-                    except ValueError:
-                        pass
-        except Exception:
-            pass
+    gateways_so = soar_firewall.detectar_gateways_so_sincrono()
+    for idx, gw_real in enumerate(gateways_so):
+        _gateways_detectados.add(gw_real)
+        if idx == 0:
+            _gateway_principal = gw_real
 
 
 def _obtener_clave_maestra_soar() -> str:
@@ -2821,127 +2823,66 @@ def _evaluar_candado1_ip_protegida(ip_str: str) -> tuple[bool, str]:
     return False, "IP verificada (No pertenece a la Lista Inmutable ni a sesiones salientes activas)"
 
 
+def _tiene_privilegios_firewall_soar() -> bool:
+    return soar_firewall.tiene_privilegios_firewall()
+
+
+def _obtener_info_firewall_soar() -> dict[str, str]:
+    return soar_firewall.obtener_info_motor_firewall(preferencia_linux=configuracion.firewall_linux_soar)
+
+
 def _nombre_regla_firewall_ip(ip_str: str) -> str:
-    ip_segura = re.sub(r"[^0-9a-fA-F_]", "_", ip_str.strip())
-    return f"{PREFIJO_REGLA_FIREWALL}{ip_segura}"
+    return soar_firewall.nombre_regla_firewall_ip(ip_str)
 
 
 def _ejecutar_netsh_sincrono(argumentos: List[str]) -> tuple[bool, str]:
-    if os.name != "nt":
-        return False, "Entorno no Windows (Regla gestionada en memoria)"
-    try:
-        proc = subprocess.run(
-            ["netsh", "advfirewall", "firewall"] + argumentos,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=3.0,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        salida = ((proc.stdout or "") + " " + (proc.stderr or "")).strip()
-        return proc.returncode == 0, salida[:200]
-    except Exception as exc:
-        return False, str(exc)[:160]
+    return soar_firewall.ejecutar_netsh_sincrono(argumentos)
 
 
 def _bloquear_ip_en_windows_firewall_sincrono(ip_str: str, es_permanente: bool = False) -> tuple[bool, str, str]:
-    nombre_regla = _nombre_regla_firewall_ip(ip_str)
-    _ejecutar_netsh_sincrono(["delete", "rule", f"name={nombre_regla}"])
-    desc = (
-        "CyberShield SOAR IPS Bloqueo Manual Permanente"
-        if es_permanente
-        else "CyberShield SOAR IPS Cuarentena Temporal 15m"
+    """Envoltorio retrocompatible hacia el motor multiplataforma backend.soar_firewall."""
+    return soar_firewall.bloquear_ip_firewall_sincrono(
+        ip_str,
+        es_permanente=es_permanente,
+        preferencia_linux=configuracion.firewall_linux_soar,
     )
-    # 1. Bloquear tráfico ENTRANTE de inmediato (requisito obligatorio para declarar mitigación real)
-    exito_in, detalle_in = _ejecutar_netsh_sincrono([
-        "add", "rule",
-        f"name={nombre_regla}",
-        "dir=in",
-        "action=block",
-        f"remoteip={ip_str}",
-        "enable=yes",
-        "profile=any",
-        f"description={desc}",
-    ])
-    if not exito_in:
-        return (
-            False,
-            nombre_regla,
-            detalle_in or "No se pudo aplicar regla entrante (dir=in) en Windows Firewall (requiere Administrador)",
-        )
-
-    # 2. Si es una IP LAN privada y la tabla ARP de Windows expiró, refrescar ARP L2 antes de cerrar salida L3
-    if os.name == "nt":
-        try:
-            ip_obj = ipaddress.ip_address(ip_str)
-            if ip_obj.is_private and not ip_str.startswith(("203.0.113.", "198.51.100.", "192.0.2.")):
-                flags_arp = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                proc_arp = subprocess.run(
-                    ["arp", "-a", ip_str],
-                    capture_output=True,
-                    text=True,
-                    errors="replace",
-                    timeout=0.8,
-                    creationflags=flags_arp,
-                )
-                if not re.search(r"([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", proc_arp.stdout or ""):
-                    subprocess.run(
-                        ["ping", "-n", "1", "-w", "200", ip_str],
-                        capture_output=True,
-                        text=True,
-                        errors="replace",
-                        timeout=0.5,
-                        creationflags=flags_arp,
-                    )
-        except Exception:
-            pass
-    # 3. Bloquear también tráfico SALIENTE hacia el atacante
-    _ejecutar_netsh_sincrono([
-        "add", "rule",
-        f"name={nombre_regla}",
-        "dir=out",
-        "action=block",
-        f"remoteip={ip_str}",
-        "enable=yes",
-        "profile=any",
-        f"description={desc}",
-    ])
-    return True, nombre_regla, detalle_in
 
 
 def _desbloquear_ip_en_windows_firewall_sincrono(ip_str: str, nombre_regla: Optional[str] = None) -> tuple[bool, str]:
-    regla = nombre_regla or _nombre_regla_firewall_ip(ip_str)
-    return _ejecutar_netsh_sincrono(["delete", "rule", f"name={regla}"])
+    """Envoltorio retrocompatible: devuelve (True, detalle) si eliminada o ausente, y (False, detalle) ante error real."""
+    ok, _estado, detalle = soar_firewall.desbloquear_ip_firewall_sincrono(
+        ip_str,
+        nombre_regla=nombre_regla,
+        preferencia_linux=configuracion.firewall_linux_soar,
+    )
+    return ok, detalle
 
 
 def _purgar_todas_reglas_cybershield_sincrono(reglas_conocidas: List[str]) -> int:
-    """Candado 4: Elimina todas las reglas CyberShield_Block_* del Firewall de Windows."""
-    eliminadas = 0
-    reglas_a_borrar = set(reglas_conocidas)
+    """Candado 4 / Purga huérfanas: envoltorio retrocompatible hacia backend.soar_firewall."""
+    return soar_firewall.purgar_todas_reglas_cybershield_sincrono(
+        reglas_conocidas=reglas_conocidas,
+        preferencia_linux=configuracion.firewall_linux_soar,
+    )
 
-    if os.name == "nt":
-        try:
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                 f"Remove-NetFirewallRule -DisplayName '{PREFIJO_REGLA_FIREWALL}*' -ErrorAction SilentlyContinue"],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=4.0,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            if proc.returncode == 0:
-                eliminadas += 1
-        except Exception:
-            pass
 
-    for regla in reglas_a_borrar:
-        if regla.startswith(PREFIJO_REGLA_FIREWALL):
-            ok, _ = _ejecutar_netsh_sincrono(["delete", "rule", f"name={regla}"])
-            if ok:
-                eliminadas += 1
-
-    return eliminadas
+async def _purgar_reglas_huerfanas_soar_en_arranque() -> int:
+    """S-02: Purga preventiva asíncrona no bloqueante de reglas huérfanas de CyberShield tras apagado brusco."""
+    try:
+        if _modulo_soar_activo or _cuarentena_activa:
+            return 0
+        eliminadas = await run_in_threadpool(_purgar_todas_reglas_cybershield_sincrono, [])
+        registro_logger.info(
+            "Purga preventiva SOAR al arranque completada (%s): %d operación(es) de limpieza ejecutadas",
+            _obtener_info_firewall_soar()["firewall_label"],
+            eliminadas,
+        )
+        return eliminadas
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        registro_logger.exception("Fallo no fatal en purga preventiva de reglas huérfanas SOAR al arranque")
+        return 0
 
 
 def _diagnosticar_paso1_ttl_antispoofing(
@@ -3064,13 +3005,17 @@ def _clasificar_naturaleza_mac_y_ttl(mac_str: str, hostname: str, ttl_observado:
 
 _ARCHIVO_CACHE_ARP_LAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lan_arp_cache.json")
 _memoria_arp_lan_persistente: dict[str, str] = {}
+_bloqueo_arp_cache = threading.Lock()
 _semaforo_rdns_lan = threading.Semaphore(4)
 if os.path.exists(_ARCHIVO_CACHE_ARP_LAN):
     try:
         with open(_ARCHIVO_CACHE_ARP_LAN, encoding="utf-8") as _f_arp:
             _datos_arp = json.load(_f_arp)
             if isinstance(_datos_arp, dict):
-                _memoria_arp_lan_persistente.update({str(k): str(v) for k, v in _datos_arp.items() if k and v})
+                with _bloqueo_arp_cache:
+                    _memoria_arp_lan_persistente.update(
+                        {str(k): str(v) for k, v in _datos_arp.items() if k and v}
+                    )
     except Exception:
         pass
 
@@ -3078,14 +3023,45 @@ if os.path.exists(_ARCHIVO_CACHE_ARP_LAN):
 def _guardar_mac_lan_persistente(ip_str: str, mac_str: str) -> None:
     if not ip_str or not mac_str or mac_str.startswith("No ") or mac_str == "00-00-00-00-00-00":
         return
-    if _memoria_arp_lan_persistente.get(ip_str) == mac_str:
-        return
-    _memoria_arp_lan_persistente[ip_str] = mac_str
-    try:
-        with open(_ARCHIVO_CACHE_ARP_LAN, "w", encoding="utf-8") as f_out:
-            json.dump(_memoria_arp_lan_persistente, f_out, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+    with _bloqueo_arp_cache:
+        if _memoria_arp_lan_persistente.get(ip_str) == mac_str:
+            return
+        _memoria_arp_lan_persistente[ip_str] = mac_str
+        instantanea = dict(_memoria_arp_lan_persistente)
+        ruta_destino = _ARCHIVO_CACHE_ARP_LAN
+        dir_destino = os.path.dirname(os.path.abspath(ruta_destino)) or "."
+        ruta_tmp = None
+        try:
+            os.makedirs(dir_destino, exist_ok=True)
+            fd_tmp, ruta_tmp = tempfile.mkstemp(
+                prefix=".lan_arp_cache_",
+                suffix=".tmp",
+                dir=dir_destino,
+            )
+            try:
+                f_out = os.fdopen(fd_tmp, "w", encoding="utf-8")
+            except Exception:
+                os.close(fd_tmp)
+                raise
+            with f_out:
+                json.dump(instantanea, f_out, indent=2, ensure_ascii=False)
+                f_out.flush()
+                os.fsync(f_out.fileno())
+            for intento in range(3):
+                try:
+                    os.replace(ruta_tmp, ruta_destino)
+                    ruta_tmp = None
+                    break
+                except PermissionError:
+                    if intento >= 2:
+                        raise
+                    time.sleep(0.01)
+        except Exception:
+            if ruta_tmp and os.path.exists(ruta_tmp):
+                try:
+                    os.remove(ruta_tmp)
+                except OSError:
+                    pass
 
 
 def _resolver_hostname_con_timeout(ip_str: str, timeout_seg: float = 0.6) -> Optional[str]:
@@ -3155,47 +3131,16 @@ def _consultar_paso2_arp_lan_sincrono(ip_str: str, ttl_observado: Optional[float
         return en_cache[1]
 
     mac_detectada = "No registrada en caché ARP"
-    if os.name == "nt":
-        try:
-            flags_arp = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            proc = subprocess.run(
-                ["arp", "-a", ip_canonica],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=1.0,
-                creationflags=flags_arp,
-            )
-            coincidencia = re.search(r"([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", proc.stdout or "")
-            if not coincidencia:
-                # Si la caché ARP de Windows expiró por inactividad, forzar resolución ARP L2 en la subred LAN
-                subprocess.run(
-                    ["ping", "-n", "1", "-w", "250", ip_canonica],
-                    capture_output=True,
-                    text=True,
-                    errors="replace",
-                    timeout=0.6,
-                    creationflags=flags_arp,
-                )
-                proc = subprocess.run(
-                    ["arp", "-a", ip_canonica],
-                    capture_output=True,
-                    text=True,
-                    errors="replace",
-                    timeout=1.0,
-                    creationflags=flags_arp,
-                )
-                coincidencia = re.search(r"([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", proc.stdout or "")
-            if coincidencia:
-                cand_mac = coincidencia.group(0).upper().replace(":", "-")
-                if cand_mac != "00-00-00-00-00-00" and cand_mac != "FF-FF-FF-FF-FF-FF":
-                    mac_detectada = cand_mac
-                    _guardar_mac_lan_persistente(ip_canonica, mac_detectada)
-        except Exception:
-            pass
+    mac_so = soar_firewall.resolver_mac_lan_so_sincrono(ip_canonica)
+    if mac_so:
+        mac_detectada = mac_so
+        _guardar_mac_lan_persistente(ip_canonica, mac_detectada)
 
-    if mac_detectada.startswith("No ") and ip_canonica in _memoria_arp_lan_persistente:
-        mac_detectada = _memoria_arp_lan_persistente[ip_canonica]
+    if mac_detectada.startswith("No "):
+        with _bloqueo_arp_cache:
+            mac_guardada = _memoria_arp_lan_persistente.get(ip_canonica)
+        if mac_guardada:
+            mac_detectada = mac_guardada
 
     hostname_detectado = _resolver_hostname_con_timeout(ip_canonica, timeout_seg=0.6) or "Equipo-LAN-SinNombre"
 
@@ -3299,14 +3244,19 @@ def _consultar_paso3_wan_asn_sincrono(ip_str: str) -> dict:
 
     ahora = time.monotonic()
     en_cache = _cache_forense_wan.get(ip_canonica)
-    if en_cache and (ahora - en_cache[0]) < TTL_CACHE_FORENSE_SEG:
-        _cache_forense_wan.move_to_end(ip_canonica)
-        return en_cache[1]
+    if en_cache:
+        ts_cache = en_cache[0]
+        ttl_cache = en_cache[1] if len(en_cache) == 3 else TTL_CACHE_FORENSE_SEG
+        res_cache = en_cache[2] if len(en_cache) == 3 else en_cache[1]
+        if (ahora - ts_cache) < ttl_cache:
+            _cache_forense_wan.move_to_end(ip_canonica)
+            return res_cache
 
     pais = "Desconocido"
     isp = "Proveedor WAN"
     org = ""
     asn = "ASN No Identificado"
+    consultado_ok = False
     try:
         req = urllib.request.Request(
             f"https://ipwho.is/{ip_canonica}",
@@ -3321,8 +3271,9 @@ def _consultar_paso3_wan_asn_sincrono(ip_str: str) -> dict:
                 org = conn.get("org") or ""
                 asn_val = conn.get("asn")
                 asn = f"AS{asn_val}" if asn_val else "ASN-WAN"
+                consultado_ok = True
     except Exception:
-        pass
+        consultado_ok = False
 
     tipo_atacante = _clasificar_naturaleza_wan_isp_asn(isp, asn, org)
     resultado = {
@@ -3337,7 +3288,9 @@ def _consultar_paso3_wan_asn_sincrono(ip_str: str) -> dict:
         "badge": f"{pais} • {'VPS / Cloud' if 'VPS' in tipo_atacante else 'ISP Residencial/Corp'}",
         "detail": f"País: {pais} | ISP: {isp} ({asn}) | Naturaleza: {tipo_atacante}",
     }
-    _cache_forense_wan[ip_canonica] = (ahora, resultado)
+    ttl_entrada = TTL_CACHE_FORENSE_SEG if consultado_ok else TTL_CACHE_FORENSE_ERROR_SEG
+    _cache_forense_wan[ip_canonica] = (ahora, ttl_entrada, resultado)
+    _cache_forense_wan.move_to_end(ip_canonica)
     while len(_cache_forense_wan) > MAX_CACHE_SOAR_ENTRADAS:
         _cache_forense_wan.popitem(last=False)
     return resultado
@@ -3400,9 +3353,13 @@ def _consultar_paso4_sans_isc_sincrono(ip_str: str) -> dict:
 
     ahora = time.monotonic()
     en_cache = _cache_sans_isc.get(ip_canonica)
-    if en_cache and (ahora - en_cache[0]) < TTL_CACHE_FORENSE_SEG:
-        _cache_sans_isc.move_to_end(ip_canonica)
-        return en_cache[1]
+    if en_cache:
+        ts_cache = en_cache[0]
+        ttl_cache = en_cache[1] if len(en_cache) == 3 else TTL_CACHE_FORENSE_SEG
+        res_cache = en_cache[2] if len(en_cache) == 3 else en_cache[1]
+        if (ahora - ts_cache) < ttl_cache:
+            _cache_sans_isc.move_to_end(ip_canonica)
+            return res_cache
 
     reportes = 0
     objetivos = 0
@@ -3428,7 +3385,7 @@ def _consultar_paso4_sans_isc_sincrono(ip_str: str) -> dict:
                 ultima_fecha = info_ip.get("maxdate") or info_ip.get("updated")
                 consultado_ok = True
     except Exception:
-        pass
+        consultado_ok = False
 
     es_maliciosa_global = reportes > 0
     if es_maliciosa_global:
@@ -3451,7 +3408,9 @@ def _consultar_paso4_sans_isc_sincrono(ip_str: str) -> dict:
         "badge": badge,
         "detail": detalle,
     }
-    _cache_sans_isc[ip_canonica] = (ahora, resultado)
+    ttl_entrada = TTL_CACHE_FORENSE_SEG if consultado_ok else TTL_CACHE_FORENSE_ERROR_SEG
+    _cache_sans_isc[ip_canonica] = (ahora, ttl_entrada, resultado)
+    _cache_sans_isc.move_to_end(ip_canonica)
     while len(_cache_sans_isc) > MAX_CACHE_SOAR_ENTRADAS:
         _cache_sans_isc.popitem(last=False)
     return resultado
@@ -3503,12 +3462,16 @@ async def _aplicar_paso5_mitigacion_firewall(
     modo_duracion: str = "15m",
 ) -> dict:
     """Paso 5 Automatizado de TI: Acción en el Firewall con aplicación estricta de los 4 Candados."""
+    info_fw = _obtener_info_firewall_soar()
+    titulo_paso5 = info_fw["step5_title"]
+    etiqueta_fw = info_fw["firewall_label"]
+
     # 1. Candado 1: Lista Inmutable Protegida + Sesiones Salientes Confirmadas
     protegida, motivo_c1 = _evaluar_candado1_ip_protegida(ip_str)
     if protegida:
         return {
             "step": 5,
-            "title": "Acción en Firewall (netsh)",
+            "title": titulo_paso5,
             "blocked": False,
             "lock_triggered": "Candado 1 (Protección Activa)",
             "rule_name": None,
@@ -3527,26 +3490,26 @@ async def _aplicar_paso5_mitigacion_firewall(
         if entrada_actual.get("is_permanent"):
             return {
                 "step": 5,
-                "title": "Acción en Firewall (netsh)",
+                "title": titulo_paso5,
                 "blocked": True,
                 "is_permanent": True,
                 "lock_triggered": "Bloqueo Manual Permanente",
                 "rule_name": entrada_actual["rule_name"],
                 "firewall_os_applied": True,
                 "badge": "En Cuarentena (Permanente)",
-                "detail": f"Regla permanente {entrada_actual['rule_name']} activa en Windows Firewall (Hasta desbloqueo manual)",
+                "detail": f"Regla permanente {entrada_actual['rule_name']} activa en {etiqueta_fw} (Hasta desbloqueo manual)",
             }
         restantes = max(0, int(float(entrada_actual.get("expires_at") or 0) - time.time()))
         return {
             "step": 5,
-            "title": "Acción en Firewall (netsh)",
+            "title": titulo_paso5,
             "blocked": True,
             "is_permanent": False,
             "lock_triggered": "Candado 3 (TTL 15 min Activo)",
             "rule_name": entrada_actual["rule_name"],
             "firewall_os_applied": True,
             "badge": f"En Cuarentena ({restantes // 60}m {restantes % 60}s)",
-            "detail": f"Regla activa {entrada_actual['rule_name']} en Windows Firewall (Expira en {restantes}s)",
+            "detail": f"Regla activa {entrada_actual['rule_name']} en {etiqueta_fw} (Expira en {restantes}s)",
         }
 
     # 2. Candado 2: Guardia Anti-Spoofing (en modo automático)
@@ -3554,7 +3517,7 @@ async def _aplicar_paso5_mitigacion_firewall(
         _cuarentena_activa.pop(ip_str, None)
         return {
             "step": 5,
-            "title": "Acción en Firewall (netsh)",
+            "title": titulo_paso5,
             "blocked": False,
             "lock_triggered": "Candado 2 (Anti-Spoofing Guard)",
             "rule_name": None,
@@ -3567,7 +3530,7 @@ async def _aplicar_paso5_mitigacion_firewall(
     if not es_manual and (not permitir_autobloqueo or not _autobloqueo_soar_activo):
         return {
             "step": 5,
-            "title": "Acción en Firewall (netsh)",
+            "title": titulo_paso5,
             "blocked": False,
             "lock_triggered": "Control Operador (1-Clic)",
             "rule_name": None,
@@ -3593,18 +3556,18 @@ async def _aplicar_paso5_mitigacion_firewall(
         registro_logger.warning(
             "SOAR Firewall OS falló para %s (%s): no se registra en cuarentena para evitar puntos ciegos NIDS",
             _sanitizar_texto_log(ip_str, 45),
-            _sanitizar_texto_log(detalle_fw or "sin privilegios de Administrador", 160),
+            _sanitizar_texto_log(detalle_fw or f"sin privilegios en {etiqueta_fw}", 160),
         )
         return {
             "step": 5,
-            "title": "Acción en Firewall (netsh)",
+            "title": titulo_paso5,
             "blocked": False,
             "is_permanent": False,
             "lock_triggered": "Fallo Firewall OS",
             "rule_name": None,
             "firewall_os_applied": False,
             "badge": "Sin mitigación (Error Firewall OS)",
-            "detail": detalle_fw or "No se pudo aplicar regla en Windows Firewall (requiere privilegios de Administrador)",
+            "detail": detalle_fw or f"No se pudo aplicar regla en {etiqueta_fw} (requiere privilegios elevados)",
         }
 
     ahora_epoch = float(previa_q.get("blocked_at") or time.time()) if (previa_q.get("fast_path_pending") and not es_manual) else time.time()
@@ -3650,16 +3613,16 @@ async def _aplicar_paso5_mitigacion_firewall(
 
     if es_permanente:
         badge_paso5 = "Bloqueada (Permanente)"
-        estado_texto = f"Regla {nombre_regla} activa Permanentemente en Firewall (Hasta desbloqueo manual)"
+        estado_texto = f"Regla {nombre_regla} activa Permanentemente en {etiqueta_fw} (Hasta desbloqueo manual)"
         candado_info = "Bloqueo Manual Permanente"
     else:
         badge_paso5 = "Bloqueada (TTL 15 min)"
-        estado_texto = f"Regla {nombre_regla} aplicada con expiración automática de 15 min (Candado 3)"
+        estado_texto = f"Regla {nombre_regla} aplicada en {etiqueta_fw} con expiración automática de 15 min (Candado 3)"
         candado_info = "Candado 3 (Expiración 15m)"
 
     return {
         "step": 5,
-        "title": "Acción en Firewall (netsh)",
+        "title": titulo_paso5,
         "blocked": True,
         "is_permanent": es_permanente,
         "lock_triggered": candado_info,
@@ -4042,6 +4005,7 @@ async def obtener_blocklist_plana_edl(peticion: Request):
 @aplicacion.get("/api/soar/status", dependencies=[Depends(verificar_acceso_operativo)])
 async def obtener_estado_modulo_soar():
     ahora_epoch = time.time()
+    info_fw = _obtener_info_firewall_soar()
     activas_reales = sum(
         1
         for info_q in list(_cuarentena_activa.values())
@@ -4053,6 +4017,8 @@ async def obtener_estado_modulo_soar():
         "auto_block": _autobloqueo_soar_activo,
         "active_quarantine_count": activas_reales,
         "events_count": len(_eventos_soar_recientes),
+        "firewall_backend": info_fw["firewall_backend"],
+        "firewall_label": info_fw["firewall_label"],
         "lock1_protected": _obtener_resumen_candado1() if _modulo_soar_activo else None,
     }
 
@@ -4178,11 +4144,14 @@ async def obtener_datos_centro_soar():
             copia_ev["remaining_seconds"] = 0
         eventos_actualizados.append(copia_ev)
 
+    info_fw = _obtener_info_firewall_soar()
     return {
         "enabled": _modulo_soar_activo,
         "auto_block": _autobloqueo_soar_activo,
         "ttl_minutes": 15,
         "primary_local_ip": _obtener_ip_local_principal(),
+        "firewall_backend": info_fw["firewall_backend"],
+        "firewall_label": info_fw["firewall_label"],
         "lock1_protected": _obtener_resumen_candado1(),
         "quarantine": lista_cuarentena,
         "events": eventos_actualizados,
@@ -4218,10 +4187,11 @@ async def bloquear_ip_manual_soar(solicitud: SolicitudAccionIpSoar):
     )
     paso5 = (evento.get("steps") or {}).get("step5_firewall") or {}
     if not paso5.get("blocked") or not paso5.get("firewall_os_applied"):
+        etiqueta_fw = _obtener_info_firewall_soar()["firewall_label"]
         raise HTTPException(
             status_code=503,
             detail=paso5.get("detail")
-            or "No se pudo aplicar la regla de bloqueo en Windows Firewall (requiere privilegios de Administrador).",
+            or f"No se pudo aplicar la regla de bloqueo en {etiqueta_fw} (requiere privilegios elevados).",
         )
 
     es_perm = (modo_dur == "permanent")
@@ -4262,7 +4232,7 @@ async def desbloquear_ip_manual_soar(solicitud: SolicitudAccionIpSoar):
                 ip_objetivo = ip_k
                 break
 
-    info_previa = _cuarentena_activa.pop(ip_objetivo, None)
+    info_previa = _cuarentena_activa.get(ip_objetivo)
     if info_previa is None:
         try:
             ipaddress.ip_address(ip_objetivo)
@@ -4271,9 +4241,32 @@ async def desbloquear_ip_manual_soar(solicitud: SolicitudAccionIpSoar):
                 status_code=404,
                 detail=f"No se encontró ningún atacante en cuarentena que coincida exactamente con '{referencia}'.",
             )
-    _ultimas_ips_investigadas.pop(ip_objetivo, None)
+
     nombre_regla = (info_previa or {}).get("rule_name") or _nombre_regla_firewall_ip(ip_objetivo)
-    exito_fw, _ = await run_in_threadpool(_desbloquear_ip_en_windows_firewall_sincrono, ip_objetivo, nombre_regla)
+
+    # S-01: Ejecutar PRIMERO la eliminación real en el firewall del SO antes de retirar de cuarentena en memoria
+    exito_fw, detalle_fw = await run_in_threadpool(
+        _desbloquear_ip_en_windows_firewall_sincrono, ip_objetivo, nombre_regla
+    )
+    if not exito_fw:
+        etiqueta_fw = _obtener_info_firewall_soar()["firewall_label"]
+        registro_logger.warning(
+            "SOAR fallo al desbloquear %s en %s (%s): se conserva en cuarentena activa",
+            _sanitizar_texto_log(ip_objetivo, 45),
+            etiqueta_fw,
+            _sanitizar_texto_log(detalle_fw or "error del firewall del SO", 160),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"No se pudo eliminar la regla {nombre_regla} en {etiqueta_fw} "
+                f"({detalle_fw or 'sin privilegios o tiempo de espera agotado'}). "
+                f"La IP {ip_objetivo} permanece en cuarentena."
+            ),
+        )
+
+    info_eliminada = _cuarentena_activa.pop(ip_objetivo, None) or info_previa
+    _ultimas_ips_investigadas.pop(ip_objetivo, None)
 
     for ev in _eventos_soar_recientes:
         if ev.get("src_ip") == ip_objetivo:
@@ -4289,8 +4282,9 @@ async def desbloquear_ip_manual_soar(solicitud: SolicitudAccionIpSoar):
         "status": "unblocked",
         "ip": ip_objetivo,
         "unblocked_ip": ip_objetivo,
-        "mac": (info_previa or {}).get("mac"),
+        "mac": (info_eliminada or {}).get("mac"),
         "rule_name": nombre_regla,
-        "firewall_os_removed": exito_fw,
+        "firewall_os_removed": True,
+        "firewall_detail": detalle_fw,
     }
 

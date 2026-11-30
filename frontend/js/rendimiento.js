@@ -142,6 +142,22 @@
     // 3. Metadatos del Modelo (/api/model) y Salud (/api/health)
     let saludEnVuelo = false;
 
+    function actualizarTooltipElemento(el, texto) {
+        if (!el) return;
+        el.setAttribute('data-bs-title', texto);
+        el.setAttribute('aria-label', texto);
+        if (window.bootstrap && bootstrap.Tooltip) {
+            const instancia = bootstrap.Tooltip.getOrCreateInstance(el);
+            if (typeof instancia.setContent === 'function') {
+                instancia.setContent({ '.tooltip-inner': texto });
+            } else {
+                el.setAttribute('title', texto);
+            }
+        } else {
+            el.setAttribute('title', texto);
+        }
+    }
+
     async function cargarMetadatosModelo() {
         try {
             const resp = await fetch('/api/model');
@@ -163,7 +179,7 @@
                 if (latLote) partes.push(latLote);
                 if (acc) partes.push(acc);
                 if (fpr) partes.push(fpr);
-                elResumen.textContent = partes.join(' · ');
+                actualizarTooltipElemento(elResumen, partes.join(' · '));
             }
         } catch (error) {
             console.warn('No se pudieron consultar metadatos del modelo:', error);
@@ -182,24 +198,20 @@
             if (resp.ok && datos && datos.status === 'online') {
                 const wsCount = esNumeroValido(datos.active_websockets) ? Number(datos.active_websockets) : 0;
                 actualizarBadgeEstadoServicio('online', `API NIDS: En Línea (1 Hz · WS activos: ${wsCount})`);
-                if (elSalud) {
-                    elSalud.textContent = `Modelo Conv1D cargado · BD SQLite3 operativa · WS activos: ${wsCount}`;
-                }
+                actualizarTooltipElemento(elSalud, `Modelo Conv1D cargado · BD SQLite3 operativa · WS activos: ${wsCount}`);
                 if (elIcono) elIcono.className = 'bi bi-check-circle-fill fs-2 text-success';
             } else {
                 actualizarBadgeEstadoServicio('degraded', 'API NIDS: Servicio Degradado');
-                if (elSalud) {
-                    const detalleModelo = datos && datos.model_loaded ? 'Modelo OK' : 'Modelo no disponible';
-                    const detalleBd = datos && datos.database ? 'BD OK' : 'BD sin conexión';
-                    elSalud.textContent = `${detalleModelo} · ${detalleBd}`;
-                }
+                const detalleModelo = datos && datos.model_loaded ? 'Modelo OK' : 'Modelo no disponible';
+                const detalleBd = datos && datos.database ? 'BD OK' : 'BD sin conexión';
+                actualizarTooltipElemento(elSalud, `${detalleModelo} · ${detalleBd}`);
                 if (elIcono) elIcono.className = 'bi bi-exclamation-triangle-fill fs-2 text-warning';
             }
         } catch (_) {
             actualizarBadgeEstadoServicio('offline', 'API NIDS: Sin Conexión');
             const elSalud = document.getElementById('kpiEstadoModeloSalud');
             const elIcono = document.getElementById('iconoSaludMotor');
-            if (elSalud) elSalud.textContent = 'No se pudo contactar /api/health';
+            actualizarTooltipElemento(elSalud, 'No se pudo contactar /api/health');
             if (elIcono) elIcono.className = 'bi bi-x-circle-fill fs-2 text-danger';
         } finally {
             saludEnVuelo = false;

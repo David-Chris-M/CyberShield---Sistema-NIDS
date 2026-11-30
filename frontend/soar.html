@@ -305,7 +305,10 @@
                             </h6>
                             <small class="text-muted">Identifique y desbloquee por <strong>IP, Dirección MAC, Nombre de Equipo (Hostname), Fabricante o Regla</strong></small>
                         </div>
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge bg-secondary-subtle text-dark border fw-semibold" id="badgeMotorFirewallSoar" title="Motor de Firewall activo del sistema operativo">
+                                <i class="bi bi-shield-lock me-1 text-info"></i>Firewall SO
+                            </span>
                             <a href="/api/soar/blocklist.txt" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-dark py-0 px-2 small">
                                 <i class="bi bi-file-earmark-code me-1"></i>/api/soar/blocklist.txt
                             </a>
@@ -347,7 +350,7 @@
                                     <th>IP Bloqueada</th>
                                     <th>MAC Física (LAN)</th>
                                     <th>Naturaleza e Identidad (Físico / VM / VPS)</th>
-                                    <th>Regla Firewall (netsh)</th>
+                                    <th id="thReglaFirewall">Regla Firewall</th>
                                     <th>Modalidad / Expiración</th>
                                     <th class="text-end">Acción Rápida</th>
                                 </tr>
@@ -459,7 +462,7 @@
                 </div>
                 <div class="modal-body small">
                     <p class="text-secondary mb-3">
-                        Además de proteger este servidor localmente mediante <code>netsh advfirewall</code>, CyberShield publica en tiempo real un <strong>Feed Dinámico de Lista Negra Perimetral (EDL)</strong> en texto plano (una IP por línea) para que el Router o Firewall principal corte el tráfico del atacante en toda la red de la empresa (Switches, VLANs y otros servidores).
+                        Además de proteger este servidor localmente mediante <code id="codigoMotorFirewallModal">el firewall del sistema</code>, CyberShield publica en tiempo real un <strong>Feed Dinámico de Lista Negra Perimetral (EDL)</strong> en texto plano (una IP por línea) para que el Router o Firewall principal corte el tráfico del atacante en toda la red de la empresa (Switches, VLANs y otros servidores).
                     </p>
 
                     <div class="p-3 rounded-3 border bg-light mb-3">
@@ -517,6 +520,6 @@
 
     <script src="/frontend/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="/frontend/js/alarma_global.js?v=18"></script>
-    <script src="/frontend/js/soar.js?v=18"></script>
+    <script src="/frontend/js/soar.js?v=19"></script>
 </body>
 </html>

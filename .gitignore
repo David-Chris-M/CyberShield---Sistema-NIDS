@@ -64,3 +64,6 @@ cybershield-nids.service
 dist/
 build/
 *.egg-info/
+
+# Documentos de tesis, auditorías, figuras y multimedia (excluidos del código limpio)
+Variados/

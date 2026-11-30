@@ -163,6 +163,18 @@
             border-radius: 20px;
             font-weight: 600;
         }
+
+        .help-tip-icon {
+            color: #64748b;
+            font-size: 0.92rem;
+            cursor: help;
+            vertical-align: middle;
+            transition: color 0.15s ease;
+        }
+
+        .help-tip-icon:hover {
+            color: #0d6efd;
+        }
     </style>
     <script>
         (function () {
@@ -187,6 +199,15 @@
         }
         html.tema-oscuro .text-dark, html.tema-oscuro h4, html.tema-oscuro h5, html.tema-oscuro h6, html.tema-oscuro .setting-label {
             color: #f8fafc !important;
+        }
+        html.tema-oscuro .modal-content {
+            background-color: #1e293b !important; color: #f1f5f9 !important; border-color: #334155 !important;
+        }
+        html.tema-oscuro .modal-header, html.tema-oscuro .modal-footer {
+            border-color: #334155 !important;
+        }
+        html.tema-oscuro .btn-close {
+            filter: invert(1) grayscale(100%) brightness(200%);
         }
     </style>
 </head>
@@ -260,7 +281,6 @@
                         </div>
                         <div>
                             <h6 class="fw-bold mb-0 text-dark">Visualización e Interfaz de Operación</h6>
-                            <small class="text-muted">Ajusta el tema visual anti-fatiga y los controles visibles del panel</small>
                         </div>
                     </div>
 
@@ -285,7 +305,6 @@
                     <div class="setting-item">
                         <div>
                             <div class="setting-label">Modo Demostración / Consola de Pruebas</div>
-                            <p class="setting-desc">Muestra el botón y panel de inyección de tráfico sintético en la cabecera. Desactivar en producción real.</p>
                             <small id="notaSimulacionServidor" class="text-warning fw-semibold d-none">Deshabilitado en el servidor (ENABLE_SIMULATION=false)</small>
                         </div>
                         <div class="form-check form-switch ps-0">
@@ -296,7 +315,6 @@
                     <div class="setting-item">
                         <div>
                             <div class="setting-label">Selector Rápido de Alarma en Cabecera</div>
-                            <p class="setting-desc">Permite cambiar entre Sirena Táctica, Radar y Silencio desde la barra superior del monitor.</p>
                         </div>
                         <div class="form-check form-switch ps-0">
                             <input class="form-check-input ms-auto" type="checkbox" id="switchMostrarSelector" checked>
@@ -306,10 +324,18 @@
                     <div class="setting-item">
                         <div>
                             <div class="setting-label">Acceso a Documentación API Swagger en Menú Lateral</div>
-                            <p class="setting-desc">Muestra u oculta el botón técnico "API Swagger" (/docs) en la barra lateral de todas las ventanas.</p>
                         </div>
                         <div class="form-check form-switch ps-0">
                             <input class="form-check-input ms-auto" type="checkbox" id="switchMostrarSwagger" checked>
+                        </div>
+                    </div>
+
+                    <div class="setting-item">
+                        <div>
+                            <div class="setting-label">Botón "Inyectar Ataque Test" en Alertas</div>
+                        </div>
+                        <div class="form-check form-switch ps-0">
+                            <input class="form-check-input ms-auto" type="checkbox" id="switchMostrarInyectarAlerta" checked>
                         </div>
                     </div>
                 </div>
@@ -322,14 +348,12 @@
                         </div>
                         <div>
                             <h6 class="fw-bold mb-0 text-dark">Alertas Acústicas y Gestión de Voces</h6>
-                            <small class="text-muted">Personalización de voces en español, frases libres, tono y acústica</small>
                         </div>
                     </div>
 
                     <div class="setting-item">
                         <div>
                             <div class="setting-label">Modo Acústico Predeterminado</div>
-                            <p class="setting-desc">Perfil de alarma sonora ante ataques de red</p>
                         </div>
                         <div style="min-width: 190px;">
                             <select class="form-select form-select-sm fw-medium" id="selectModoAlarma">
@@ -343,7 +367,6 @@
                     <div class="setting-item">
                         <div>
                             <div class="setting-label">Perfil y Género de Voz (Español)</div>
-                            <p class="setting-desc">Catálogo de 10 voces neurales de estudio (Perú, México, España, Colombia, Argentina y Neutro)</p>
                         </div>
                         <div style="min-width: 310px;">
                             <select class="form-select form-select-sm fw-medium" id="selectPerfilVoz">
@@ -379,7 +402,6 @@
                                 <div class="setting-label">Tono de la Voz (Pitch)</div>
                                 <span class="badge bg-secondary-subtle text-secondary badge-value" id="badgeTono">Grave (0.75x)</span>
                             </div>
-                            <p class="setting-desc mb-2">Desliza a la izquierda para voz más gruesa o derecha para voz más aguda</p>
                             <input type="range" class="form-range" id="sliderTono" min="50" max="150" value="75">
                         </div>
                     </div>
@@ -390,7 +412,6 @@
                                 <div class="setting-label">Velocidad de Locución</div>
                                 <span class="badge bg-secondary-subtle text-secondary badge-value" id="badgeVelocidad">Normal (0.95x)</span>
                             </div>
-                            <p class="setting-desc mb-2">Ajusta la rapidez con que se pronuncia el mensaje de emergencia</p>
                             <input type="range" class="form-range" id="sliderVelocidad" min="70" max="130" value="95">
                         </div>
                     </div>
@@ -398,9 +419,7 @@
                     <div class="setting-item flex-column align-items-stretch">
                         <div class="d-flex justify-content-between align-items-center mb-1">
                             <div class="setting-label">Frase de Locución de Emergencia</div>
-                            <small class="text-primary fw-semibold">Personalizable 100%</small>
                         </div>
-                        <p class="setting-desc mb-2">Puedes elegir una plantilla predeterminada o escribir cualquier frase libre que el sistema reproducirá al detectar un ataque.</p>
                         
                         <div class="mb-2">
                             <select class="form-select form-select-sm fw-medium mb-2" id="selectPlantillaFrase">
@@ -428,7 +447,6 @@
                                 <div class="setting-label">Volumen Maestro de la Alarma</div>
                                 <span class="badge bg-secondary-subtle text-secondary badge-value" id="badgeVolumen">85%</span>
                             </div>
-                            <p class="setting-desc mb-2">Intensidad acústica global de la sirena y locución</p>
                             <input type="range" class="form-range" id="sliderVolumen" min="0" max="100" value="85">
                         </div>
                         <div>
@@ -471,8 +489,10 @@
                             <i class="bi bi-cpu"></i>
                         </div>
                         <div>
-                            <h6 class="fw-bold mb-0 text-dark">Motor de Inferencia Conv1D (Deep Learning)</h6>
-                            <small class="text-muted">Parámetros del clasificador neuronal de flujos de red</small>
+                            <h6 class="fw-bold mb-0 text-dark d-flex align-items-center gap-1">
+                                <span>Motor de Inferencia Conv1D (Deep Learning)</span>
+                                <i class="bi bi-question-circle-fill help-tip-icon ms-1" data-bs-toggle="tooltip" data-bs-placement="top" title="Parámetros del clasificador neuronal de flujos de red" aria-label="Parámetros del clasificador neuronal de flujos de red"></i>
+                            </h6>
                         </div>
                     </div>
 
@@ -488,19 +508,6 @@
                                 <option value="90">90% (Estricto - Ataques Críticos)</option>
                             </select>
                         </div>
-                    </div>
-
-                    <div class="bg-light p-3 rounded-3 mt-3 border">
-                        <div class="d-flex align-items-center gap-2 mb-2">
-                            <i class="bi bi-info-circle-fill text-primary"></i>
-                            <span class="fw-bold small text-dark">Ficha Técnica del Modelo (PE1 / PE2)</span>
-                        </div>
-                        <ul class="list-unstyled mb-0 small text-secondary">
-                            <li class="mb-1"><i class="bi bi-check2 text-success me-1"></i> <strong>Arquitectura:</strong> Red Neuronal Convolucional 1D (Conv1D + BatchNorm + MaxPool + Dropout + Dense)</li>
-                            <li class="mb-1"><i class="bi bi-check2 text-success me-1"></i> <strong>Vector de Entrada:</strong> <span id="specVectorEntrada">77 características activas (de 80 canónicas CICFlowMeter / CICIDS2017)</span></li>
-                            <li class="mb-1"><i class="bi bi-check2 text-success me-1"></i> <strong>Modo de Ejecución:</strong> <span id="specEscaladorModo">CPU-Only · MinMaxScaler(0, 1) (optimizada para hardware accesible de Pymes)</span></li>
-                            <li><i class="bi bi-check2 text-success me-1"></i> <strong>Métricas y Latencia (Test):</strong> <span id="specLatenciaModelo">Consultando /api/model...</span></li>
-                        </ul>
                     </div>
                 </div>
 
@@ -553,23 +560,24 @@
                         </div>
                         <div class="flex-grow-1">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <h6 class="fw-bold mb-0 text-dark">Módulo de Bloqueo Inteligente y Análisis SOAR</h6>
+                                <h6 class="fw-bold mb-0 text-dark d-flex align-items-center gap-1">
+                                    <span>Módulo de Bloqueo Inteligente y Análisis SOAR</span>
+                                    <i class="bi bi-question-circle-fill help-tip-icon ms-1" data-bs-toggle="tooltip" data-bs-placement="top" title="Investigación forense de 5 pasos y cuarentena IPS con Contraseña Maestra" aria-label="Investigación forense de 5 pasos y cuarentena IPS con Contraseña Maestra"></i>
+                                </h6>
                                 <span class="badge bg-secondary-subtle text-secondary badge-value" id="badgeEstadoSoar">
                                     <i class="bi bi-lock-fill me-1"></i> Desactivado (Aislado)
                                 </span>
                             </div>
-                            <small class="text-muted">Investigación forense de 5 pasos y cuarentena IPS con Contraseña Maestra</small>
                         </div>
                     </div>
 
                     <div class="setting-item">
                         <div>
-                            <div class="setting-label">
-                                <i class="bi bi-key-fill text-warning me-1"></i> Activar Centro de Mitigación SOAR / IPS
+                            <div class="setting-label d-flex align-items-center gap-1">
+                                <i class="bi bi-key-fill text-warning me-1"></i>
+                                <span>Activar Centro de Mitigación SOAR / IPS</span>
+                                <i class="bi bi-question-circle-fill help-tip-icon ms-1" data-bs-toggle="tooltip" data-bs-placement="top" title="Habilita la ventana exclusiva de respuesta automatizada (TTL RFC 4732, MAC/ARP LAN, ASN WAN, SANS ISC DShield y Firewall netsh). Al desactivarse, elimina todas las reglas CyberShield_Block_*." aria-label="Información sobre Activar Centro de Mitigación SOAR / IPS"></i>
                             </div>
-                            <p class="setting-desc">
-                                Habilita la ventana exclusiva de respuesta automatizada (TTL RFC 4732, MAC/ARP LAN, ASN WAN, SANS ISC DShield y Firewall <code>netsh</code>). Al desactivarse, elimina todas las reglas <code>CyberShield_Block_*</code>.
-                            </p>
                         </div>
                         <div class="form-check form-switch ps-0">
                             <input class="form-check-input ms-auto" type="checkbox" id="switchModuloSoar" onclick="if(window.solicitarAutorizacionSoar){return window.solicitarAutorizacionSoar(event);} return false;">
@@ -581,18 +589,23 @@
                             <i class="bi bi-box-arrow-up-right me-1"></i> Abrir Ventana Exclusiva: Centro de Mitigación SOAR
                         </a>
                     </div>
+                </div>
 
-                    <div class="bg-light p-3 rounded-3 mt-3 border">
-                        <div class="d-flex align-items-center gap-2 mb-2">
-                            <i class="bi bi-shield-check text-info"></i>
-                            <span class="fw-bold small text-dark">Los 4 Candados de Seguridad Obligatorios (NIST SP 800-94)</span>
+                <!-- 6. Información del Sistema -->
+                <div class="config-card">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="config-icon bg-primary-subtle text-primary">
+                                <i class="bi bi-info-circle-fill"></i>
+                            </div>
+                            <div>
+                                <h6 class="fw-bold mb-0 text-dark">Información del Sistema</h6>
+                                <small class="text-muted">Ficha técnica del modelo de IA y candados de seguridad SOAR</small>
+                            </div>
                         </div>
-                        <ul class="list-unstyled mb-0 small text-secondary">
-                            <li class="mb-1"><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 1 (Lista Inmutable):</strong> Protege IP del servidor, Router/Gateway, Loopback, DNS y CDNs (Cloudflare, Google, Zoom).</li>
-                            <li class="mb-1"><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 2 (Anti-Spoofing):</strong> Retiene autobloqueo si el Paso 1 detecta sospecha de IP Spoofing.</li>
-                            <li class="mb-1"><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 3 (TTL 15 min):</strong> Reglas con prefijo <code>CyberShield_Block_</code> y auto-expiración en 15 minutos.</li>
-                            <li><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 4 (Limpieza Total):</strong> Al desactivar este interruptor se purgan todas las reglas del Firewall y se libera la RAM.</li>
-                        </ul>
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalInfoSistema">
+                            <i class="bi bi-window-stack me-1"></i> Ver Información del Sistema
+                        </button>
                     </div>
                 </div>
 
@@ -635,8 +648,62 @@
         </div>
     </div>
 
+    <!-- Modal Información del Sistema -->
+    <div class="modal fade" id="modalInfoSistema" tabindex="-1" aria-labelledby="tituloModalInfoSistema" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-bottom px-4 py-3">
+                    <h6 class="modal-title fw-bold d-flex align-items-center gap-2 text-dark" id="tituloModalInfoSistema">
+                        <i class="bi bi-info-circle-fill text-primary fs-5"></i>
+                        <span>Información del Sistema</span>
+                    </h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body px-4 py-3">
+                    <div class="bg-light p-3 rounded-3 border mb-3">
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <i class="bi bi-info-circle-fill text-primary"></i>
+                            <span class="fw-bold small text-dark">Ficha Técnica del Modelo (PE1 / PE2)</span>
+                        </div>
+                        <ul class="list-unstyled mb-0 small text-secondary">
+                            <li class="mb-1"><i class="bi bi-check2 text-success me-1"></i> <strong>Arquitectura:</strong> Red Neuronal Convolucional 1D (Conv1D + BatchNorm + MaxPool + Dropout + Dense)</li>
+                            <li class="mb-1"><i class="bi bi-check2 text-success me-1"></i> <strong>Vector de Entrada:</strong> <span id="specVectorEntrada">77 características activas (de 80 canónicas CICFlowMeter / CICIDS2017)</span></li>
+                            <li class="mb-1"><i class="bi bi-check2 text-success me-1"></i> <strong>Modo de Ejecución:</strong> <span id="specEscaladorModo">CPU-Only · MinMaxScaler(0, 1) (optimizada para hardware accesible de Pymes)</span></li>
+                            <li><i class="bi bi-check2 text-success me-1"></i> <strong>Métricas y Latencia (Test):</strong> <span id="specLatenciaModelo">Consultando /api/model...</span></li>
+                        </ul>
+                    </div>
+
+                    <div class="bg-light p-3 rounded-3 border">
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <i class="bi bi-shield-check text-info"></i>
+                            <span class="fw-bold small text-dark">Los 4 Candados de Seguridad Obligatorios (NIST SP 800-94)</span>
+                        </div>
+                        <ul class="list-unstyled mb-0 small text-secondary">
+                            <li class="mb-1"><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 1 (Lista Inmutable):</strong> Protege IP del servidor, Router/Gateway, Loopback, DNS y CDNs (Cloudflare, Google, Zoom).</li>
+                            <li class="mb-1"><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 2 (Anti-Spoofing):</strong> Retiene autobloqueo si el Paso 1 detecta sospecha de IP Spoofing.</li>
+                            <li class="mb-1"><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 3 (TTL 15 min):</strong> Reglas con prefijo <code>CyberShield_Block_</code> y auto-expiración en 15 minutos.</li>
+                            <li><i class="bi bi-lock-fill text-primary me-1"></i> <strong>Candado 4 (Limpieza Total):</strong> Al desactivar este interruptor se purgan todas las reglas del Firewall y se libera la RAM.</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="modal-footer border-top px-4 py-2">
+                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="/frontend/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-    <script src="/frontend/js/alarma_global.js?v=18"></script>
-    <script src="/frontend/js/configuracion.js?v=18"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.bootstrap && bootstrap.Tooltip) {
+                document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+                    new bootstrap.Tooltip(el);
+                });
+            }
+        });
+    </script>
+    <script src="/frontend/js/alarma_global.js?v=20"></script>
+    <script src="/frontend/js/configuracion.js?v=19"></script>
 </body>
 </html>

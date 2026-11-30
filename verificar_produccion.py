@@ -15,6 +15,7 @@ _DIR_TMP_PRUEBA = tempfile.mkdtemp(prefix="cybershield_audit_db_")
 _RUTA_BD_TMP = os.path.join(_DIR_TMP_PRUEBA, "test_produccion.db").replace(os.sep, "/")
 os.environ["DATABASE_URL"] = f"sqlite:///{_RUTA_BD_TMP}"
 os.environ.setdefault("SOAR_ENABLE_EXTERNAL_ENRICHMENT", "false")
+os.environ.setdefault("SOAR_PURGE_ORPHAN_RULES_ON_STARTUP", "false")
 
 # En entornos limpios sin .env, proveer credenciales efímeras solo para la suite aislada
 _DIR_RAIZ = os.path.dirname(os.path.abspath(__file__))

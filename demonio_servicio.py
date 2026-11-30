@@ -68,23 +68,23 @@ def _abrir_log_consola_oculta_rotado():
 
 
 def _limpiar_reglas_firewall_huerfanas() -> None:
-    if os.name != "nt":
-        return
     try:
-        subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                f"Remove-NetFirewallRule -DisplayName '{PREFIJO_REGLA_FIREWALL}*' -ErrorAction SilentlyContinue",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=5.0,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        from backend.soar_firewall import (
+            obtener_info_motor_firewall,
+            purgar_todas_reglas_cybershield_sincrono,
+            tiene_privilegios_firewall,
         )
-        logger_demonio.info("Limpieza preventiva de reglas %s* ejecutada tras reinicio forzado del API.", PREFIJO_REGLA_FIREWALL)
+        if not tiene_privilegios_firewall():
+            return
+        purgar_todas_reglas_cybershield_sincrono(
+            reglas_conocidas=[],
+            preferencia_linux=configuracion.firewall_linux_soar,
+        )
+        info_fw = obtener_info_motor_firewall(preferencia_linux=configuracion.firewall_linux_soar)
+        logger_demonio.info(
+            "Limpieza preventiva de reglas SOAR (%s) ejecutada tras reinicio forzado del API.",
+            info_fw["firewall_label"],
+        )
     except Exception:
         pass
 
@@ -324,6 +324,8 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory="{DIRECTORIO_BASE}"
 ExecStart="{sys.executable}" "{os.path.abspath(__file__)}" --con-sensor
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
 Restart=always
 RestartSec=5
 StandardOutput=append:{ruta_log}

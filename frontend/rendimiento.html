@@ -50,6 +50,11 @@
         }
         .kpi-value { font-size: 1.85rem; font-weight: 700; margin: 4px 0; }
         .kpi-label { color: #64748b; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; }
+        .help-tip-icon {
+            color: #64748b; font-size: 0.92rem; cursor: help;
+            vertical-align: middle; transition: color 0.15s ease; text-transform: none;
+        }
+        .help-tip-icon:hover { color: #0d6efd; }
         .chart-card {
             background: white; border-radius: 12px; padding: 20px;
             border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.04); margin-bottom: 24px;
@@ -194,24 +199,28 @@
                 <div class="kpi-card">
                     <div class="d-flex justify-content-between align-items-start">
                         <div>
-                            <div class="kpi-label">Tasa de Procesamiento Actual</div>
+                            <div class="kpi-label d-flex align-items-center gap-1">
+                                <span>Tasa de Procesamiento Actual</span>
+                                <i class="bi bi-question-circle-fill help-tip-icon ms-1" id="kpiResumenModelo" data-bs-toggle="tooltip" data-bs-placement="top" title="Consultando metadatos del modelo Conv1D..." aria-label="Consultando metadatos del modelo Conv1D..."></i>
+                            </div>
                             <div class="kpi-value text-dark" id="kpiThroughput">0.0 flujos/s</div>
                         </div>
                         <i class="bi bi-speedometer2 fs-2 text-primary"></i>
                     </div>
-                    <div class="small text-muted" id="kpiResumenModelo">Consultando metadatos del modelo Conv1D...</div>
                 </div>
             </div>
             <div class="col-md-6">
                 <div class="kpi-card">
                     <div class="d-flex justify-content-between align-items-start">
                         <div>
-                            <div class="kpi-label">Aceleración GPU / Motor IA</div>
+                            <div class="kpi-label d-flex align-items-center gap-1">
+                                <span>Aceleración GPU / Motor IA</span>
+                                <i class="bi bi-question-circle-fill help-tip-icon ms-1" id="kpiEstadoModeloSalud" data-bs-toggle="tooltip" data-bs-placement="top" title="Consultando /api/health..." aria-label="Consultando /api/health..."></i>
+                            </div>
                             <div class="kpi-value text-success" id="kpiGpuUsage">--</div>
                         </div>
                         <i class="bi bi-check-circle-fill fs-2 text-success" id="iconoSaludMotor"></i>
                     </div>
-                    <div class="small text-muted" id="kpiEstadoModeloSalud">Consultando /api/health...</div>
                 </div>
             </div>
         </div>
@@ -237,7 +246,8 @@
         </div>
     </div>
 
+    <script src="/frontend/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="/frontend/js/alarma_global.js?v=18"></script>
-    <script src="/frontend/js/rendimiento.js?v=18"></script>
+    <script src="/frontend/js/rendimiento.js?v=19"></script>
 </body>
 </html>

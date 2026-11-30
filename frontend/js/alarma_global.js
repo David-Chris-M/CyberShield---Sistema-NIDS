@@ -1064,13 +1064,16 @@
             }
         }
 
+        const mostrarInyectarAlerta = localStorage.getItem('cybershield_mostrar_inyectar_alerta') !== 'false';
         const btnSimularAlerta = document.getElementById('btnSimularAlerta');
         if (btnSimularAlerta) {
-            if (!simulacionHabilitadaServidor) {
+            if (!simulacionHabilitadaServidor || !mostrarInyectarAlerta) {
                 btnSimularAlerta.classList.add('d-none');
-                btnSimularAlerta.disabled = true;
+                btnSimularAlerta.style.setProperty('display', 'none', 'important');
+                btnSimularAlerta.disabled = !simulacionHabilitadaServidor;
             } else {
                 btnSimularAlerta.classList.remove('d-none');
+                btnSimularAlerta.style.removeProperty('display');
                 btnSimularAlerta.disabled = false;
             }
         }

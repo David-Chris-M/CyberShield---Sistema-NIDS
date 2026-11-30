@@ -6,6 +6,9 @@
     const kpiGatewayProtegido = document.getElementById('kpiGatewayProtegido');
     const subKpiCandado1 = document.getElementById('subKpiCandado1');
     const badgeTotalCuarentena = document.getElementById('badgeTotalCuarentena');
+    const badgeMotorFirewallSoar = document.getElementById('badgeMotorFirewallSoar');
+    const thReglaFirewall = document.getElementById('thReglaFirewall');
+    const codigoMotorFirewallModal = document.getElementById('codigoMotorFirewallModal');
     const tbodyCuarentenaActiva = document.getElementById('tbodyCuarentenaActiva');
     const listaResumenCandado1 = document.getElementById('listaResumenCandado1');
     const contenedorFlujoCincoPasos = document.getElementById('contenedorFlujoCincoPasos');
@@ -538,6 +541,34 @@
         });
     }
 
+    function actualizarMotorFirewallUi(firewallBackend, firewallLabel) {
+        const etiqueta = (firewallLabel && String(firewallLabel).trim()) ? String(firewallLabel).trim() : '';
+        const backend = (firewallBackend && String(firewallBackend).trim()) ? String(firewallBackend).trim() : '';
+
+        if (badgeMotorFirewallSoar && etiqueta) {
+            badgeMotorFirewallSoar.textContent = '';
+            const iconoFw = document.createElement('i');
+            iconoFw.className = backend === 'unsupported'
+                ? 'bi bi-exclamation-triangle me-1 text-warning'
+                : 'bi bi-shield-lock me-1 text-info';
+            badgeMotorFirewallSoar.append(iconoFw, document.createTextNode(etiqueta));
+        }
+
+        if (thReglaFirewall) {
+            const mapaCorto = {
+                windows_netsh: 'Regla Firewall (netsh)',
+                linux_nftables: 'Regla Firewall (nftables)',
+                linux_iptables: 'Regla Firewall (iptables)',
+                unsupported: 'Regla Firewall (Solo Investigación)'
+            };
+            thReglaFirewall.textContent = mapaCorto[backend] || (etiqueta ? `Regla (${etiqueta})` : 'Regla Firewall');
+        }
+
+        if (codigoMotorFirewallModal && etiqueta) {
+            codigoMotorFirewallModal.textContent = etiqueta;
+        }
+    }
+
     async function cargarDashboardSoar(forzar = false) {
         if (dashboardEnVuelo) {
             if (forzar) refrescoPendiente = true;
@@ -560,6 +591,7 @@
             }
 
             actualizarUrlEdlModal(datos.primary_local_ip || '');
+            actualizarMotorFirewallUi(datos.firewall_backend || '', datos.firewall_label || '');
 
             const c1 = datos.lock1_protected || {};
             if (kpiGatewayProtegido && c1.primary_gateway) {
