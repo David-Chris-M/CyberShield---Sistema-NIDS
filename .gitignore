@@ -21,7 +21,7 @@ __pycache__/
 traffic_nids.db
 ddos_records.db
 
-# Modelos
+# Modelos (excepcion: se incluyen los artefactos oficiales de produccion)
 ml/models/*.keras
 ml/models/*.h5
 ml/models/*.pkl
@@ -29,6 +29,8 @@ ml/models/*.pb
 *.joblib
 *.keras
 *.h5
+!ml/models/ddos_cnn_model.keras
+!ml/models/scaler.pkl
 
 # Datasets
 ml/dataset/
